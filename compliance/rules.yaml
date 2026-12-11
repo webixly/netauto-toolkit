@@ -1,0 +1,54 @@
+# Security baseline for Cisco IOS devices (inspired by CIS Cisco IOS Benchmark).
+# Each rule uses exactly one check:
+#   must_contain / must_not_contain : an exact config line
+#   must_match   / must_not_match   : a regular expression (multiline)
+rules:
+  - name: ssh-version-2
+    description: SSH version 2 is enabled
+    severity: high
+    must_contain: ip ssh version 2
+
+  - name: no-telnet
+    description: VTY lines do not accept Telnet
+    severity: high
+    must_not_match: '^\s*transport input .*telnet'
+
+  - name: vty-whitelist
+    description: VTY lines only accept the IPs of a whitelist (access-class)
+    severity: high
+    must_match: '^\s*access-class \S+ in'
+
+  - name: enable-secret
+    description: Enable password uses 'enable secret' (hashed)
+    severity: high
+    must_match: '^enable secret '
+
+  - name: no-plaintext-users
+    description: Local users use 'secret', not 'password'
+    severity: high
+    must_not_match: '^username \S+ (privilege \d+ )?password '
+
+  - name: password-encryption
+    description: service password-encryption is on
+    severity: medium
+    must_contain: service password-encryption
+
+  - name: no-http-server
+    description: HTTP management server is disabled
+    severity: medium
+    must_contain: no ip http server
+
+  - name: ntp-configured
+    description: An NTP server is configured
+    severity: low
+    must_match: '^ntp server \S+'
+
+  - name: remote-logging
+    description: Logs are sent to a syslog server
+    severity: low
+    must_match: '^logging host \S+'
+
+  - name: login-banner
+    description: A legal banner is displayed
+    severity: low
+    must_match: '^banner (motd|login) '

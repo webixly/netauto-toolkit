@@ -1,0 +1,17 @@
+# Management whitelist: only these addresses can open SSH sessions to the devices.
+# Everything else is denied and logged.
+apply_to_roles: [router]      # add core / access to protect the switches too
+
+acl_name: MGMT-WHITELIST
+vty_lines: "0 4"              # "0 15" on devices with 16 VTY lines
+log_denied: true
+
+# The machine that runs netauto. It MUST be inside one of the allowed entries,
+# otherwise netauto refuses to deploy (you would lock yourself out).
+automation_host: 192.168.100.100
+
+allowed:
+  - address: 192.168.100.0/24
+    description: Management network
+  - address: 10.10.10.5
+    description: NOC admin PC

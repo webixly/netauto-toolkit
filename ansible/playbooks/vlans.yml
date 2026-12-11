@@ -1,0 +1,21 @@
+---
+- name: Deploy VLANs from data/vlans.yaml (same source of truth as the Python tool)
+  hosts: switches
+  gather_facts: false
+  vars_files:
+    - ../../data/vlans.yaml
+
+  tasks:
+    - name: Convert the VLAN list to the ios_vlans format
+      ansible.builtin.set_fact:
+        ios_vlan_list: "{{ ios_vlan_list | default([]) + [{'vlan_id': item.id, 'name': item.name}] }}"
+      loop: "{{ vlans }}"
+
+    - name: Merge VLANs on the switches
+      cisco.ios.ios_vlans:
+        config: "{{ ios_vlan_list }}"
+        state: merged
+
+    - name: Save the configuration
+      cisco.ios.ios_command:
+        commands: write memory

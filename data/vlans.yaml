@@ -1,0 +1,14 @@
+# Desired state: the VLANs every switch should have.
+apply_to_roles: [core, access]
+
+vlans:
+  - id: 10
+    name: ADMIN
+  - id: 20
+    name: USERS
+  - id: 30
+    name: VOIP
+  - id: 40
+    name: SERVERS
+  - id: 99
+    name: MGMT

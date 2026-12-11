@@ -1,0 +1,12 @@
+no ip access-list standard {{ acl_name }}
+ip access-list standard {{ acl_name }}
+{% for entry in entries %}
+{% if entry.description %}
+ remark {{ entry.description }}
+{% endif %}
+ permit {{ entry.match }}
+{% endfor %}
+ deny any{% if log_denied %} log{% endif %}
+
+line vty {{ vty_lines }}
+ access-class {{ acl_name }} in

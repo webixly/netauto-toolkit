@@ -1,0 +1,19 @@
+# Lab inventory - change the IPs to match your GNS3 / EVE-NG / CML lab.
+defaults:
+  device_type: cisco_ios
+  port: 22
+  site: lab-alger
+
+devices:
+  edge-r1:
+    host: 192.168.100.1
+    role: router
+  core-sw1:
+    host: 192.168.100.11
+    role: core
+  access-sw1:
+    host: 192.168.100.21
+    role: access
+  access-sw2:
+    host: 192.168.100.22
+    role: access

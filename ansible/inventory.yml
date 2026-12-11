@@ -1,0 +1,23 @@
+# Same lab as inventory/hosts.yaml. Credentials are read from environment variables.
+all:
+  vars:
+    ansible_connection: ansible.netcommon.network_cli
+    ansible_network_os: cisco.ios.ios
+    ansible_user: "{{ lookup('env', 'NETAUTO_USERNAME') }}"
+    ansible_password: "{{ lookup('env', 'NETAUTO_PASSWORD') }}"
+    ansible_become: true
+    ansible_become_method: enable
+    ansible_become_password: "{{ lookup('env', 'NETAUTO_SECRET') }}"
+  children:
+    routers:
+      hosts:
+        edge-r1:
+          ansible_host: 192.168.100.1
+    switches:
+      hosts:
+        core-sw1:
+          ansible_host: 192.168.100.11
+        access-sw1:
+          ansible_host: 192.168.100.21
+        access-sw2:
+          ansible_host: 192.168.100.22
