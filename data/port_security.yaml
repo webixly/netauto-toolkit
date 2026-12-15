@@ -1,0 +1,41 @@
+# Port security: only these devices (MAC addresses) can use each switch port.
+# If another device is plugged in, the switch reacts with the violation mode:
+#   shutdown  the port is turned off (err-disabled)   <- most secure
+#   restrict  traffic of the unknown device is dropped and logged
+#   protect   traffic is dropped silently
+violation: shutdown
+
+# 0 = a shut port stays down until an admin re-enables it (shutdown / no shutdown).
+# 30-86400 = the switch re-enables the port automatically after this many seconds.
+errdisable_recovery: 0
+
+switches:
+  access-sw1:
+    ports:
+      GigabitEthernet0/1:
+        description: PC-ADMIN
+        vlan: 10
+        allowed_macs:
+          - 0050.7966.6801
+      GigabitEthernet0/2:
+        description: PC-USER-01
+        vlan: 20
+        allowed_macs:
+          - 00:50:79:66:68:02          # any MAC format is accepted
+      GigabitEthernet0/3:
+        description: IP-PHONE + PC
+        vlan: 20
+        maximum: 2
+        allowed_macs:
+          - 0050.7966.6803
+          - 0050.7966.6804
+    unused_ports:
+      - GigabitEthernet1/0 - 3          # free sockets: shut down
+
+  access-sw2:
+    ports:
+      GigabitEthernet0/1:
+        description: PRINTER
+        vlan: 20
+        allowed_macs:
+          - 0050.7966.6810

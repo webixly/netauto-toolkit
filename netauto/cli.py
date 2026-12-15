@@ -16,7 +16,7 @@ from netauto import __version__, ui
 from netauto.credentials import load_credentials
 from netauto.inventory import Device, filter_devices, load_inventory
 from netauto.runner import Result, run_on_devices
-from netauto.tasks import backup, compliance, push, show, vlans, whitelist
+from netauto.tasks import backup, compliance, portsec, push, show, vlans, whitelist
 
 console = ui.console
 SEVERITY_STYLE = {"high": "bold red", "medium": "yellow", "low": "dim"}
@@ -151,6 +151,83 @@ def cmd_whitelist(args: argparse.Namespace) -> int:
     return _push(args, devices, commands, "Whitelist configuration")
 
 
+def cmd_portsec(args: argparse.Namespace) -> int:
+    data = portsec.load_port_security(args.file)
+    names = list(data["switches"])
+    inventory = {d.name for d in load_inventory(args.inventory)}
+    missing = [n for n in names if n not in inventory]
+    if missing:
+        raise ValueError(f"Not in the inventory: {', '.join(missing)}")
+    devices = filter_devices(load_inventory(args.inventory), args.device or names,
+                             [args.role] if args.role else None)
+    devices = [d for d in devices if d.name in data["switches"]]
+    if not devices:
+        raise ValueError("No switch with a port-security definition matches the selection")
+
+    if args.status:
+        ui.header("portsec", "status · show port-security")
+        creds = load_credentials()
+        results, seconds = _run(
+            devices, lambda d: show.run_show(d, creds, "show port-security"),
+            args.workers, "Reading port-security"
+        )
+        for r in results:
+            body = str(r.output).rstrip() if r.ok else f"[red]✘ {r.error}[/red]"
+            console.print(Panel(body, title=f"[bold cyan]{r.device}[/]", title_align="left",
+                                border_style="#334155"))
+        return _finish(results, seconds)
+
+    mode = data["violation"]
+    ui.header("portsec", f"violation {mode} · {args.file}")
+
+    table = ui.table("Allowed devices per port")
+    table.add_column("Switch", style="bold cyan")
+    table.add_column("Port")
+    table.add_column("VLAN", justify="right")
+    table.add_column("Allowed MAC addresses", style="green")
+    table.add_column("Description", style="dim")
+    for d in devices:
+        cfg = data["switches"][d.name]
+        for p in cfg["ports"]:
+            table.add_row(d.name, p["interface"], str(p["vlan"] or "-"),
+                          "\n".join(p["macs"]), p["description"])
+        for iface in cfg["unused_ports"]:
+            table.add_row(d.name, iface, "-", "[red]none · port shut down[/red]", "unused")
+    console.print(table)
+
+    if mode == "shutdown":
+        after = (f"re-enabled automatically after {data['errdisable_recovery']}s"
+                 if data["errdisable_recovery"] else "stays down until an admin re-enables it")
+        reaction = f"[bold red]the port is shut down (err-disabled)[/bold red] and {after}"
+    elif mode == "restrict":
+        reaction = "[yellow]its traffic is dropped and the violation is logged[/yellow]"
+    else:
+        reaction = "[yellow]its traffic is dropped silently[/yellow]"
+    console.print(f"[bold]Unknown device plugged in[/bold] → {reaction}.\n")
+
+    commands = {d.name: portsec.render_port_security(data, d.name, args.templates)
+                for d in devices}
+    for d in devices:
+        ui.preview(commands[d.name], f"{d.name} · port-security")
+
+    if args.dry_run:
+        ui.dry_run_notice()
+        console.print(
+            f"[dim]Run again without --dry-run to apply on {len(devices)} switch(es).[/dim]\n"
+        )
+        return 0
+
+    creds = load_credentials()
+    results, seconds = _run(
+        devices, lambda d: push.push_config(d, creds, commands[d.name]), args.workers, "Applying"
+    )
+    for r in results:
+        if r.ok:
+            r.output = f"{len(commands[r.device])} lines applied, config saved"
+    _results_table(results, devices, "Result")
+    return _finish(results, seconds)
+
+
 def cmd_audit(args: argparse.Namespace) -> int:
     rules = compliance.load_rules(args.rules)
     source = f"offline · {args.offline}" if args.offline else "live devices"
@@ -250,6 +327,7 @@ EPILOG = """
   [cyan]netauto inventory[/cyan]
   [cyan]netauto vlans --dry-run[/cyan]
   [cyan]netauto whitelist --dry-run[/cyan]
+  [cyan]netauto portsec --dry-run[/cyan]
   [cyan]netauto audit --offline lab/sample_configs[/cyan]
   [cyan]netauto -r access backup[/cyan]
   [cyan]netauto -d core-sw1 show "show ip interface brief"[/cyan]
@@ -296,6 +374,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--templates", default="templates")
     p.add_argument("--dry-run", action="store_true", help="preview the commands only")
     p.set_defaults(func=cmd_whitelist)
+
+    p = add("portsec", "allow only known devices (MAC) on switch ports, shut the port otherwise")
+    p.add_argument("--file", default="data/port_security.yaml")
+    p.add_argument("--templates", default="templates")
+    p.add_argument("--dry-run", action="store_true", help="preview the commands only")
+    p.add_argument("--status", action="store_true",
+                   help="show the current port-security state and violations")
+    p.set_defaults(func=cmd_portsec)
 
     p = add("audit", "check configs against the security rules")
     p.add_argument("--rules", default="compliance/rules.yaml")

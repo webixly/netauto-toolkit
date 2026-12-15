@@ -3,7 +3,7 @@
 # netauto-toolkit
 
 **Automate Cisco network operations from one command line.**
-Configuration backups · VLAN deployment · SSH management whitelist · security compliance audits
+Configuration backups · VLAN deployment · SSH whitelist · port security · compliance audits
 
 [![CI](https://github.com/webixly/netauto-toolkit/actions/workflows/ci.yml/badge.svg)](https://github.com/webixly/netauto-toolkit/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)
@@ -58,13 +58,14 @@ Configuring network devices by hand does not scale. Adding one VLAN to 50 switch
 | `netauto backup` | Saves each device's `running-config` to `backups/<device>/<timestamp>.cfg` |
 | `netauto vlans` | Deploys the VLANs described in `data/vlans.yaml` |
 | `netauto whitelist` | Allows SSH **only** from the IPs in `data/whitelist.yaml` (ACL on the VTY lines) |
+| `netauto portsec` | Lets only known devices (MAC addresses) use each switch port; an unknown device gets the port **shut down** |
 | `netauto audit` | Checks configs against 10 security rules, scores each device, writes a Markdown report |
 | `netauto show "<cmd>"` | Runs a read-only `show` command on every device at once |
 
 - ⚡ **Parallel**: up to 10 SSH sessions at the same time (`--workers`).
 - 🛡️ **Fault tolerant**: one unreachable device never stops the others.
 - 👀 **Dry run**: see the exact commands before anything is sent.
-- 🔌 **Works offline**: try `vlans`, `whitelist` and `audit` without any device.
+- 🔌 **Works offline**: try `vlans`, `whitelist`, `portsec` and `audit` without any device.
 - 🎯 **Targeting**: run on one device (`-d core-sw1`) or one role (`-r access`).
 
 ## Screenshots
@@ -75,8 +76,12 @@ Configuring network devices by hand does not scale. Adding one VLAN to 50 switch
 <td width="50%"><b>SSH whitelist</b> with lockout check and config preview<br><img src="docs/screenshots/whitelist.png" alt="whitelist"></td>
 </tr>
 <tr>
+<td width="50%"><b>Port security</b>: allowed devices per switch port<br><img src="docs/screenshots/portsec.png" alt="portsec"></td>
 <td width="50%"><b>VLAN deployment</b> in dry-run mode<br><img src="docs/screenshots/vlans.png" alt="vlans"></td>
+</tr>
+<tr>
 <td width="50%"><b>Inventory</b> of the managed devices<br><img src="docs/screenshots/inventory.png" alt="inventory"></td>
+<td width="50%"></td>
 </tr>
 </table>
 
@@ -91,10 +96,11 @@ flowchart LR
         A[inventory/hosts.yaml]
         B[data/vlans.yaml]
         C[data/whitelist.yaml]
+        P[data/port_security.yaml]
         D[compliance/rules.yaml]
     end
     T[Jinja2 templates] --> E
-    A & B & C & D --> E[netauto CLI]
+    A & B & C & P & D --> E[netauto CLI]
     E -->|SSH · Netmiko · parallel| R1[edge-r1]
     E -->|SSH| S1[core-sw1]
     E -->|SSH| S2[access-sw1]
@@ -168,6 +174,7 @@ If a variable is missing, `netauto` asks for it interactively.
 netauto inventory
 netauto vlans --dry-run
 netauto whitelist --dry-run
+netauto portsec --dry-run
 netauto audit --offline lab/sample_configs
 ```
 
@@ -185,6 +192,8 @@ netauto vlans --dry-run                # preview, then:
 netauto vlans
 netauto whitelist --dry-run            # preview, then:
 netauto whitelist
+netauto portsec --dry-run              # preview, then:
+netauto portsec
 ```
 
 ## Usage
@@ -259,6 +268,49 @@ line vty 0 4
  access-class MGMT-WHITELIST in
 ```
 
+### Port security (allowed devices per switch port)
+
+Only the devices you list can use a port. If anyone plugs in another device
+(a personal laptop, a rogue access point…), the switch **shuts the port down**.
+Free sockets can be shut down too.
+
+```yaml
+violation: shutdown          # shutdown | restrict | protect
+errdisable_recovery: 0       # 0 = stays down until an admin re-enables it
+switches:
+  access-sw1:
+    ports:
+      GigabitEthernet0/1:
+        description: PC-ADMIN
+        vlan: 10
+        allowed_macs:
+          - 0050.7966.6801     # aa:bb:cc:dd:ee:ff and aa-bb-… also accepted
+    unused_ports:
+      - GigabitEthernet1/0 - 3
+```
+
+```bash
+netauto portsec --dry-run    # preview
+netauto portsec              # apply
+netauto portsec --status     # show port-security: counters and violations
+```
+
+| Violation mode | What happens when an unknown device is plugged in |
+|---|---|
+| `shutdown` | the port is turned off (err-disabled), a log is generated |
+| `restrict` | the unknown device's traffic is dropped and logged, the port stays up |
+| `protect` | the unknown device's traffic is dropped silently |
+
+MAC addresses are validated (format, no multicast, no duplicates across ports), and
+`maximum` must be at least the number of allowed MACs.
+
+- **Find a device's MAC**: `show mac address-table interface Gi0/1` on the switch, or
+  `ipconfig /all` (Windows) / `ip link` (Linux) on the device.
+- **Re-enable a shut port** after removing the intruder:
+  `interface Gi0/1` → `shutdown` → `no shutdown`.
+- MAC addresses that were configured before and removed from the YAML file stay on the
+  switch: remove them with `no switchport port-security mac-address <mac>`.
+
 ### Security audit
 
 ```bash
@@ -300,6 +352,7 @@ netauto -d core-sw1 show "show vlan brief"
 | Locking yourself out with the whitelist | refused if `automation_host` is not allowed or the list is empty |
 | Accidental config change with `show` | only `show` commands are accepted |
 | Passwords leaked on GitHub | credentials only in env variables / `.env` (git-ignored) |
+| Unknown device on a switch port | port-security shuts the port down |
 | One dead device blocks the run | each device runs independently, errors are reported per device |
 
 If you ever lock yourself out, connect with the console cable and remove the
@@ -347,9 +400,9 @@ netauto-toolkit/
 │   ├── credentials.py        credentials from env / .env
 │   ├── connection.py         SSH sessions (Netmiko)
 │   ├── runner.py             parallel execution
-│   └── tasks/                backup · vlans · whitelist · compliance · show
+│   └── tasks/                backup · vlans · whitelist · portsec · compliance · show
 ├── inventory/hosts.yaml      the devices
-├── data/                     desired state: vlans.yaml, whitelist.yaml
+├── data/                     desired state: vlans, whitelist, port_security
 ├── templates/                Jinja2 templates for the Cisco config
 ├── compliance/rules.yaml     security baseline
 ├── ansible/                  same jobs with Ansible
@@ -362,7 +415,7 @@ netauto-toolkit/
 ## Development
 
 ```bash
-pytest -v                          # 36 tests
+pytest -v                          # 56 tests
 ruff check .                       # lint
 python scripts/make_screenshots.py # regenerate the README screenshots (needs playwright)
 ```
@@ -374,6 +427,7 @@ GitHub Actions runs lint, tests and an offline audit on every push (Python 3.10 
 - [x] Parallel backups, VLAN deployment, show commands
 - [x] Security compliance audit with Markdown report
 - [x] SSH management whitelist with lockout protection
+- [x] Port security: allowed devices per switch port
 - [ ] Config diff between two backups
 - [ ] Auto-remediation of failed audit rules (with dry-run)
 - [ ] NETCONF / RESTCONF support for IOS XE
@@ -385,7 +439,7 @@ GitHub Actions runs lint, tests and an offline audit on every push (Python 3.10 
 Portfolio: [webixly.github.io](https://webixly.github.io) · GitHub: [@webixly](https://github.com/webixly)
 
 Skills shown in this project: Python · Netmiko · SSH · Jinja2 · YAML · Ansible · Cisco IOS ·
-VLANs · ACLs · network hardening · concurrency · pytest · Git · CI/CD
+VLANs · ACLs · port security · network hardening · concurrency · pytest · Git · CI/CD
 
 ## License
 

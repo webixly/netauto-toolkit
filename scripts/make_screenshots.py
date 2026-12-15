@@ -41,6 +41,7 @@ SHOTS = [
     ("inventory", "netauto inventory", 92),
     ("vlans", "netauto vlans --dry-run", 92),
     ("whitelist", "netauto whitelist --dry-run", 92),
+    ("portsec", "netauto -d access-sw2 portsec --dry-run", 92),
     ("audit", "netauto audit --offline lab/sample_configs", 104),
 ]
 

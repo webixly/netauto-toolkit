@@ -36,7 +36,7 @@ def banner() -> None:
         ("  ·  ", "dim"),
         (f"v{__version__}", "cyan"),
     )
-    tagline = Text("backups · VLANs · SSH whitelist · security audits", style="dim")
+    tagline = Text("backups · VLANs · SSH whitelist · port security · audits", style="dim")
     console.print(
         Panel(
             Group(Align.center(logo), Align.center(subtitle), Align.center(tagline)),

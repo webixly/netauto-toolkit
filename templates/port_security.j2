@@ -1,0 +1,25 @@
+{% for port in ports %}
+interface {{ port.interface }}
+{% if port.description %}
+ description {{ port.description }}
+{% endif %}
+ switchport mode access
+{% if port.vlan %}
+ switchport access vlan {{ port.vlan }}
+{% endif %}
+ switchport port-security maximum {{ port.maximum }}
+ switchport port-security violation {{ violation }}
+{% for mac in port.macs %}
+ switchport port-security mac-address {{ mac }}
+{% endfor %}
+ switchport port-security
+{% endfor %}
+{% for iface in unused_ports %}
+interface range {{ iface }}
+ description UNUSED - disabled by netauto
+ shutdown
+{% endfor %}
+{% if errdisable_recovery %}
+errdisable recovery cause psecure-violation
+errdisable recovery interval {{ errdisable_recovery }}
+{% endif %}
